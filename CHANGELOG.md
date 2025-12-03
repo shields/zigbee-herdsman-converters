@@ -1,5 +1,12 @@
 # Changelog
 
+## [25.82.1](https://github.com/Koenkk/zigbee-herdsman-converters/compare/v25.82.0...v25.82.1) (2025-12-03)
+
+
+### Bug Fixes
+
+* Tuya TS0601_GTZ10: support setting position ([#10932](https://github.com/Koenkk/zigbee-herdsman-converters/issues/10932)) ([eab460d](https://github.com/Koenkk/zigbee-herdsman-converters/commit/eab460da43a7ccc2c4784bff747eb41420fc88bb))
+
 ## [25.82.0](https://github.com/Koenkk/zigbee-herdsman-converters/compare/v25.81.0...v25.82.0) (2025-12-03)
 
 
