@@ -1856,44 +1856,60 @@ const tzLocal = {
         ({
             key: Object.keys(attributes).filter((a) => !attributes[a].readOnly),
             convertSet: async (entity, key, value, meta) => {
-                // Check key to see if there is an endpoint postfix for the VZM36
-                const keysplit = key.split("_");
-                let entityToUse = entity;
-                if (keysplit.length === 2) {
-                    entityToUse = meta.device.getEndpoint(Number(keysplit[1]));
+                // A set converter is only called once; therefore we need to loop
+                // through meta.message to handle all properties in the request.
+                const state: {[key: string]: unknown} = {};
+                const validKeys = Object.keys(attributes).filter((a) => !attributes[a].readOnly);
+
+                for (const [attr, val] of Object.entries(meta.message)) {
+                    // Skip attributes not handled by this converter
+                    const attrBase = attr.split("_")[0];
+                    if (!validKeys.includes(attr) && !validKeys.includes(attrBase)) {
+                        continue;
+                    }
+
+                    // Check attr to see if there is an endpoint postfix for the VZM36
+                    const keysplit = attr.split("_");
+                    let entityToUse = entity;
+                    let attrToUse = attr;
+                    if (keysplit.length === 2 && !isNaN(Number(keysplit[1]))) {
+                        entityToUse = meta.device.getEndpoint(Number(keysplit[1]));
+                        // Only strip suffix if original key not in attributes but stripped key is
+                        if (!(attr in attributes) && (keysplit[0] in attributes)) {
+                            attrToUse = keysplit[0];
+                        }
+                    }
+
+                    if (!(attrToUse in attributes)) {
+                        continue;
+                    }
+
+                    const payload = {
+                        [attributes[attrToUse].ID]: {
+                            value:
+                                attributes[attrToUse].displayType === "enum"
+                                    ? // @ts-expect-error ignore
+                                      attributes[attrToUse].values[val]
+                                    : val,
+                            type: attributes[attrToUse].dataType,
+                        },
+                    };
+
+                    await entityToUse.write(cluster, payload, {
+                        manufacturerCode: INOVELLI,
+                    });
+
+                    state[attr] = val;
                 }
 
-                if (!(key in attributes)) {
-                    return;
-                }
-
-                const payload = {
-                    [attributes[key].ID]: {
-                        value:
-                            attributes[key].displayType === "enum"
-                                ? // @ts-expect-error ignore
-                                  attributes[key].values[value]
-                                : value,
-                        type: attributes[key].dataType,
-                    },
-                };
-
-                await entityToUse.write(cluster, payload, {
-                    manufacturerCode: INOVELLI,
-                });
-
-                return {
-                    state: {
-                        [key]: value,
-                    },
-                };
+                return {state};
             },
             convertGet: async (entity, key, meta) => {
                 // Check key to see if there is an endpoint postfix for the VZM36
                 const keysplit = key.split("_");
                 let entityToUse = entity;
                 let keyToUse = key;
-                if (keysplit.length === 2) {
+                if (keysplit.length === 2 && !isNaN(Number(keysplit[1]))) {
                     entityToUse = meta.device.getEndpoint(Number(keysplit[1]));
                     keyToUse = keysplit[0];
                 }
@@ -1912,7 +1928,7 @@ const tzLocal = {
                 const keysplit = key.split("_");
                 let entityToUse = entity;
                 let keyToUse = key;
-                if (keysplit.length === 2) {
+                if (keysplit.length === 2 && !isNaN(Number(keysplit[1]))) {
                     entityToUse = meta.device.getEndpoint(Number(keysplit[1]));
                     keyToUse = keysplit[0];
                 }
