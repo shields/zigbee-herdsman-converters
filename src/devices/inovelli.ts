@@ -1858,8 +1858,20 @@ const tzLocal = {
             convertSet: async (entity, key, value, meta) => {
                 // A set converter is only called once; therefore we need to loop
                 // through meta.message to handle all properties in the request.
+                //
+                // BATCHED APPROACH: Collects all attributes into a single Zigbee write
+                // call per endpoint. More efficient (one frame vs many) but:
+                // - May fail if Inovelli devices have bulk write issues like they do
+                //   with reads (see chunkedRead which limits to 10 attributes)
+                // - Large payloads could exceed Zigbee MTU (~100 bytes); for typical
+                //   use cases (2-5 properties) this is not a concern
+                //
+                // Compare with 'multivelli' branch which sends individual writes.
                 const state: {[key: string]: unknown} = {};
                 const validKeys = Object.keys(attributes).filter((a) => !attributes[a].readOnly);
+
+                // Group payloads by endpoint ID for batched writes
+                const payloadsByEndpoint: Map<number, {entity: typeof entity; payload: {[id: number]: {value: unknown; type: number}}}> = new Map();
 
                 for (const [attr, val] of Object.entries(meta.message)) {
                     // Skip attributes not handled by this converter
@@ -1873,7 +1885,11 @@ const tzLocal = {
                     let entityToUse = entity;
                     let attrToUse = attr;
                     if (keysplit.length === 2 && !isNaN(Number(keysplit[1]))) {
-                        entityToUse = meta.device.getEndpoint(Number(keysplit[1]));
+                        const endpoint = meta.device.getEndpoint(Number(keysplit[1]));
+                        if (!endpoint) {
+                            continue; // Skip invalid endpoint
+                        }
+                        entityToUse = endpoint;
                         // Only strip suffix if original key not in attributes but stripped key is
                         if (!(attr in attributes) && (keysplit[0] in attributes)) {
                             attrToUse = keysplit[0];
@@ -1884,22 +1900,34 @@ const tzLocal = {
                         continue;
                     }
 
-                    const payload = {
-                        [attributes[attrToUse].ID]: {
-                            value:
-                                attributes[attrToUse].displayType === "enum"
-                                    ? // @ts-expect-error ignore
-                                      attributes[attrToUse].values[val]
-                                    : val,
-                            type: attributes[attrToUse].dataType,
-                        },
+                    // Resolve the value, validating enum lookups
+                    let resolvedValue = val;
+                    if (attributes[attrToUse].displayType === "enum") {
+                        // @ts-expect-error ignore
+                        resolvedValue = attributes[attrToUse].values[val];
+                        if (resolvedValue === undefined) {
+                            continue; // Skip invalid enum value
+                        }
+                    }
+
+                    const endpointId = entityToUse.ID;
+                    if (!payloadsByEndpoint.has(endpointId)) {
+                        payloadsByEndpoint.set(endpointId, {entity: entityToUse, payload: {}});
+                    }
+
+                    payloadsByEndpoint.get(endpointId)!.payload[attributes[attrToUse].ID] = {
+                        value: resolvedValue,
+                        type: attributes[attrToUse].dataType,
                     };
 
-                    await entityToUse.write(cluster, payload, {
+                    state[attr] = val;
+                }
+
+                // Send one batched write per endpoint
+                for (const {entity: endpointEntity, payload} of payloadsByEndpoint.values()) {
+                    await endpointEntity.write(cluster, payload, {
                         manufacturerCode: INOVELLI,
                     });
-
-                    state[attr] = val;
                 }
 
                 return {state};

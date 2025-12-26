@@ -35,7 +35,7 @@ describe("Inovelli converters", () => {
       };
     });
 
-    test("should process multiple properties in a single MQTT message", async () => {
+    test("should batch multiple properties into a single write call", async () => {
       const definition = await zhc.findByDevice(device);
 
       // Find the inovelli_parameters converter
@@ -49,7 +49,7 @@ describe("Inovelli converters", () => {
         ...mockMeta,
         message: {
           ledColorWhenOn: 85,
-          ledColorWhenOff: 85,
+          ledColorWhenOff: 170,
         },
       };
 
@@ -61,8 +61,13 @@ describe("Inovelli converters", () => {
         metaWithMultipleProps,
       );
 
-      // Should have called write TWICE - once for each property
-      expect(device.endpoints[0].write).toHaveBeenCalledTimes(2);
+      // Should have called write ONCE with both properties batched
+      expect(device.endpoints[0].write).toHaveBeenCalledTimes(1);
+
+      // Verify the payload contains both attributes
+      const writeCall = (device.endpoints[0].write as ReturnType<typeof vi.fn>).mock.calls[0];
+      const payload = writeCall[1];
+      expect(Object.keys(payload)).toHaveLength(2);
     });
 
     test("should return state for all processed properties", async () => {
